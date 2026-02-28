@@ -1,0 +1,7 @@
+{
+  "name": "HOPE FC Academia ",
+  "description": "A comprehensive management app for HOPE FC football academy students and parents, featuring player profiles, digital IDs, payment management, scheduling, and an equipment shop.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
