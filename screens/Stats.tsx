@@ -9,11 +9,11 @@ interface StatsProps {
 }
 
 const mockChartData = [
-  { name: 'Ago', val: 4 },
-  { name: 'Sep', val: 7 },
-  { name: 'Oct', val: 12 },
-  { name: 'Nov', val: 8 },
-  { name: 'Dic', val: 5 },
+  { name: 'Nov', val: 4 },
+  { name: 'Dic', val: 7 },
+  { name: 'Ene', val: 12 },
+  { name: 'Feb', val: 8 },
+  { name: 'Mar', val: 5 },
 ];
 
 const Stats: React.FC<StatsProps> = ({ onNavigate }) => {
@@ -164,7 +164,7 @@ const Stats: React.FC<StatsProps> = ({ onNavigate }) => {
                     />
                     <Bar dataKey="val" radius={[8, 8, 0, 0]}>
                       {mockChartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.name === 'Oct' ? '#FCD116' : '#ffffff22'} />
+                        <Cell key={`cell-${index}`} fill={entry.name === 'Mar' ? '#FCD116' : '#ffffff22'} />
                       ))}
                     </Bar>
                   </BarChart>

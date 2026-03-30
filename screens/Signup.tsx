@@ -1,18 +1,20 @@
 
 import React, { useState, useRef } from 'react';
 import { Screen, User, UserRole } from '../types';
-import { getLogo } from '../constants';
+import { getLogo, getCategories } from '../constants';
+import { compressImage, safeLocalStorageSetItem } from '../utils';
 
 interface SignupProps {
   onNavigate: (screen: Screen) => void;
-  onRegisterSuccess: () => void;
+  onRegisterSuccess: (role: UserRole) => void;
 }
 
 const Signup: React.FC<SignupProps> = ({ onNavigate, onRegisterSuccess }) => {
   const currentLogo = getLogo();
+  const categories = getCategories();
   const [formData, setFormData] = useState({
     name: '',
-    category: 'Sub-12',
+    category: categories[0] || 'Sub-12',
     position: 'Delantero',
     role: 'PLAYER' as UserRole,
     password: '',
@@ -20,13 +22,23 @@ const Signup: React.FC<SignupProps> = ({ onNavigate, onRegisterSuccess }) => {
   });
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [isRegistering, setIsRegistering] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onloadend = () => setProfileImage(reader.result as string);
+      reader.onloadend = async () => {
+        const base64 = reader.result as string;
+        try {
+          const compressed = await compressImage(base64, 300, 300, 0.6);
+          setProfileImage(compressed);
+        } catch (err) {
+          console.error('Error compressing image:', err);
+          setProfileImage(base64); // Fallback to original if compression fails
+        }
+      };
       reader.readAsDataURL(file);
     }
   };
@@ -34,37 +46,55 @@ const Signup: React.FC<SignupProps> = ({ onNavigate, onRegisterSuccess }) => {
   const handleSignup = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setIsRegistering(true);
 
     if (!profileImage) {
       setError('Sube una foto de perfil oficial.');
+      setIsRegistering(false);
+      return;
+    }
+    if (!formData.password.trim()) {
+      setError('La contraseña no puede estar vacía.');
+      setIsRegistering(false);
       return;
     }
     if (formData.password !== formData.confirmPassword) {
       setError('Las contraseñas no coinciden.');
+      setIsRegistering(false);
       return;
     }
 
-    const existingUsers: User[] = JSON.parse(localStorage.getItem('hope_fc_users_list') || '[]');
-    
-    const newUser: User = {
-      id: Date.now().toString(),
-      name: formData.name,
-      category: formData.role === 'PLAYER' ? formData.category : 'N/A',
-      position: formData.role === 'PLAYER' ? formData.position : 'N/A',
-      password: formData.password,
-      profileImage: profileImage,
-      status: 'active',
-      role: formData.role
-    };
+    // Simulate a small delay for better feel
+    setTimeout(() => {
+      const existingUsers: User[] = JSON.parse(localStorage.getItem('hope_fc_users_list') || '[]');
+      
+      const newUser: User = {
+        id: Date.now().toString(),
+        name: formData.name,
+        category: formData.role === 'PLAYER' ? formData.category : 'N/A',
+        position: formData.role === 'PLAYER' ? formData.position : 'N/A',
+        password: formData.password,
+        profileImage: profileImage,
+        status: 'active',
+        role: formData.role
+      };
 
-    existingUsers.push(newUser);
-    localStorage.setItem('hope_fc_users_list', JSON.stringify(existingUsers));
-    
-    localStorage.setItem('hope_fc_current_user_id', newUser.id);
-    localStorage.setItem('hope_fc_user_data', JSON.stringify(newUser));
-    localStorage.setItem('hope_fc_profile_image', profileImage);
-    
-    onRegisterSuccess();
+      existingUsers.push(newUser);
+      const success = safeLocalStorageSetItem('hope_fc_users_list', JSON.stringify(existingUsers));
+      
+      if (!success) {
+        setError('Error de almacenamiento: El espacio está lleno. Por favor, contacta a soporte.');
+        setIsRegistering(false);
+        return;
+      }
+      
+      localStorage.setItem('hope_fc_current_user_id', newUser.id);
+      localStorage.setItem('hope_fc_user_data', JSON.stringify(newUser));
+      localStorage.setItem('hope_fc_profile_image', profileImage);
+      
+      window.dispatchEvent(new Event('storage'));
+      onRegisterSuccess(newUser.role);
+    }, 1000);
   };
 
   return (
@@ -146,7 +176,7 @@ const Signup: React.FC<SignupProps> = ({ onNavigate, onRegisterSuccess }) => {
                   value={formData.category}
                   onChange={(e) => setFormData({...formData, category: e.target.value})}
                 >
-                  {['Sub-8', 'Sub-10', 'Sub-12', 'Sub-15', 'Sub-17'].map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                  {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
                 </select>
               </div>
               <div className="space-y-1">
@@ -191,9 +221,17 @@ const Signup: React.FC<SignupProps> = ({ onNavigate, onRegisterSuccess }) => {
 
         <button 
           type="submit"
-          className="w-full bg-secondary text-primary font-black py-5 rounded-3xl shadow-xl hover:brightness-110 active:scale-95 transition-all uppercase tracking-widest"
+          disabled={isRegistering}
+          className={`w-full bg-secondary text-primary font-black py-5 rounded-3xl shadow-xl hover:brightness-110 active:scale-95 transition-all uppercase tracking-widest flex items-center justify-center gap-2 ${isRegistering ? 'opacity-70 cursor-not-allowed' : ''}`}
         >
-          Finalizar Registro
+          {isRegistering ? (
+            <>
+              <span className="material-icons-round animate-spin">sync</span>
+              Procesando...
+            </>
+          ) : (
+            'Finalizar Registro'
+          )}
         </button>
       </form>
     </div>

@@ -17,6 +17,11 @@ const Login: React.FC<LoginProps> = ({ onLogin, onNavigate }) => {
     e.preventDefault();
     setError('');
 
+    if (!password.trim()) {
+      setError('Por favor, ingresa tu contraseña.');
+      return;
+    }
+
     if (password === 'hope.84') {
       onLogin('ADMIN');
       return;

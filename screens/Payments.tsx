@@ -1,7 +1,7 @@
 
-import React, { useState } from 'react';
-import { Screen, PaymentRecord } from '../types';
-import { MOCK_PAYMENTS, getLogo } from '../constants';
+import React, { useState, useEffect } from 'react';
+import { Screen, PaymentRecord, User } from '../types';
+import { MOCK_PAYMENTS, getLogo, getMonthlyFee, getWhatsAppNumber } from '../constants';
 
 interface PaymentsProps {
   onNavigate: (screen: Screen) => void;
@@ -10,12 +10,41 @@ interface PaymentsProps {
 
 const Payments: React.FC<PaymentsProps> = ({ onNavigate, isAdmin }) => {
   const LOGO_URL = getLogo();
+  const [monthlyFee, setMonthlyFee] = useState(getMonthlyFee());
+  const [whatsAppNumber, setWhatsAppNumber] = useState(getWhatsAppNumber());
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
+  const [userPayments, setUserPayments] = useState<PaymentRecord[]>([]);
+
+  useEffect(() => {
+    const loadUserPayments = () => {
+      const currentUserId = localStorage.getItem('hope_fc_current_user_id');
+      if (currentUserId) {
+        const users: User[] = JSON.parse(localStorage.getItem('hope_fc_users_list') || '[]');
+        const currentUser = users.find(u => u.id === currentUserId);
+        if (currentUser && currentUser.payments) {
+          setUserPayments(currentUser.payments);
+        }
+      }
+    };
+
+    loadUserPayments();
+    
+    const handleStorageChange = () => {
+      setMonthlyFee(getMonthlyFee());
+      setWhatsAppNumber(getWhatsAppNumber());
+      loadUserPayments();
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   const downloadAdminReport = () => {
     const date = new Date().toLocaleDateString();
     let totalRecaudado = 0;
     
+    const allUsers: User[] = JSON.parse(localStorage.getItem('hope_fc_users_list') || '[]');
+    const allPayments: PaymentRecord[] = allUsers.flatMap(u => u.payments || []);
+
     let reportContent = `
 ==============================================
        HOPE FC ACADEMY - REPORTE DE PAGOS
@@ -24,12 +53,12 @@ const Payments: React.FC<PaymentsProps> = ({ onNavigate, isAdmin }) => {
 FECHA DE GENERACIÓN: ${date}
 ESTADO: CONSOLIDADO MENSUAL
 ----------------------------------------------
-DETALLE DE TRANSACCIONES:
+DETALLE DE TRANSACCIONES (TODOS LOS USUARIOS):
 ----------------------------------------------
 `;
 
-    MOCK_PAYMENTS.forEach(p => {
-      const amountValue = parseInt(p.amount.replace(' Bs.', ''));
+    allPayments.forEach(p => {
+      const amountValue = parseInt(p.amount.replace(/[^0-9]/g, '')) || 0;
       if (p.status === 'PAGADO') totalRecaudado += amountValue;
       
       reportContent += `
@@ -43,7 +72,7 @@ FECHA: ${p.paymentDate || 'Pendiente'}
 ----------------------------------------------
 RESUMEN FINAL:
 TOTAL RECAUDADO (CONFIRMADO): ${totalRecaudado} Bs.
-PENDIENTES DE COBRO: ${MOCK_PAYMENTS.filter(p => p.status !== 'PAGADO').length} mensualidades.
+PENDIENTES DE COBRO: ${allPayments.filter(p => p.status !== 'PAGADO').length} mensualidades.
 ==============================================
     `;
 
@@ -58,6 +87,12 @@ PENDIENTES DE COBRO: ${MOCK_PAYMENTS.filter(p => p.status !== 'PAGADO').length} 
   };
 
   const downloadInvoice = (payment: PaymentRecord) => {
+    const userDataStr = localStorage.getItem('hope_fc_user_data');
+    const userData = userDataStr ? JSON.parse(userDataStr) : null;
+    const userName = userData?.name || 'Alumno Hope FC';
+    const userCategory = userData?.category || 'Alumno Regular';
+    const userRole = userData?.role || 'PLAYER';
+
     const invoiceContent = `
 ========================================
        HOPE FC ACADEMY - BOLIVIA
@@ -65,10 +100,10 @@ PENDIENTES DE COBRO: ${MOCK_PAYMENTS.filter(p => p.status !== 'PAGADO').length} 
 ========================================
 ID RECIBO: ${payment.transactionId || 'TEMP-' + Math.floor(Math.random() * 100000)}
 FECHA PAGO: ${payment.paymentDate || 'N/A'}
-ALUMNO: Mateo Villarroel
-CATEGORIA: Sub-12
+${userRole === 'PARENT' ? 'PADRE/TUTOR' : 'ALUMNO'}: ${userName}
+CATEGORIA: ${userCategory}
 ----------------------------------------
-CONCEPTO: Mensualidad ${payment.month} 2024
+CONCEPTO: Mensualidad ${payment.month}
 MONTO: ${payment.amount}
 METODO: ${payment.method || 'Efectivo/Otros'}
 ESTADO: ${payment.status}
@@ -81,10 +116,24 @@ Gracias por ser parte de nuestra familia.
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Recibo_HOPEFC_${payment.month}_2024.txt`;
+    link.download = `Recibo_HOPEFC_${payment.month.replace(/\s/g, '_')}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const pendingCount = userPayments.filter(p => p.status !== 'PAGADO').length;
+  const totalPending = userPayments
+    .filter(p => p.status !== 'PAGADO')
+    .reduce((acc, p) => acc + (parseInt(p.amount.replace(/[^0-9]/g, '')) || 0), 0);
+
+  const handlePayNow = (paymentId?: string) => {
+    if (paymentId) {
+      localStorage.setItem('hope_fc_pending_payment_id', paymentId);
+    } else {
+      localStorage.setItem('hope_fc_pending_payment_id', 'ALL');
+    }
+    onNavigate('qr-payment');
   };
 
   return (
@@ -112,32 +161,48 @@ Gracias por ser parte de nuestra familia.
           </section>
         )}
 
-        <section className="bg-primary rounded-3xl p-6 mb-8 shadow-xl shadow-primary/30 text-white relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-10">
-            <span className="material-icons-round text-[120px]">account_balance_wallet</span>
+        <section className="bg-primary rounded-[2.5rem] p-8 mb-8 shadow-2xl shadow-primary/30 text-white relative overflow-hidden group">
+          <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-700">
+            <span className="material-icons-round text-[140px]">account_balance_wallet</span>
           </div>
           <div className="relative z-10">
-            <div className="flex justify-between items-start mb-6">
+            <div className="flex justify-between items-start mb-8">
               <div>
-                <p className="text-blue-100/70 text-sm font-semibold uppercase tracking-wider">Saldo Pendiente Total</p>
-                <h2 className="text-5xl font-black tracking-tighter mt-1">750 Bs.</h2>
+                <p className="text-blue-100/60 text-[10px] font-black uppercase tracking-[0.3em] mb-1">Saldo Pendiente Total</p>
+                <div className="flex items-baseline gap-2">
+                  <h2 className="text-6xl font-black tracking-tighter">{totalPending}</h2>
+                  <span className="text-xl font-bold opacity-60">Bs.</span>
+                </div>
               </div>
-              <div className="bg-secondary text-primary p-3 rounded-2xl shadow-lg">
-                <span className="material-icons-round text-2xl">receipt</span>
+              <div className="bg-secondary text-primary w-14 h-14 rounded-2xl shadow-xl flex items-center justify-center">
+                <span className="material-icons-round text-3xl">receipt</span>
               </div>
             </div>
-            <div className="flex flex-col gap-3">
+            
+            <div className="grid grid-cols-1 gap-3">
               <button 
                 onClick={() => onNavigate('qr-payment')}
-                className="w-full bg-secondary hover:bg-yellow-400 text-primary font-black py-4 rounded-xl flex items-center justify-center gap-2 active:scale-[0.97] transition-all shadow-xl uppercase text-sm"
+                className="w-full bg-secondary hover:bg-yellow-400 text-primary font-black py-5 rounded-2xl flex items-center justify-center gap-3 active:scale-[0.97] transition-all shadow-xl uppercase text-xs tracking-widest"
               >
-                <span className="material-icons-round">payments</span>
-                Pagar en Línea
+                <span className="material-icons-round text-xl">qr_code_2</span>
+                Pagar con QR Simple
               </button>
-              <button className="w-full bg-[#25D366] text-white font-black py-4 rounded-xl flex items-center justify-center gap-2 active:scale-[0.97] transition-all shadow-xl uppercase text-sm">
-                <span className="material-icons-round">chat</span>
-                Pagar por WhatsApp
-              </button>
+              <div className="grid grid-cols-2 gap-3">
+                <button 
+                  onClick={() => window.open(`https://wa.me/${whatsAppNumber.replace(/\D/g, '')}?text=Hola,%20quisiera%20informar%20un%20pago%20de%20mensualidad.`, '_blank')}
+                  className="bg-white/10 hover:bg-white/20 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 active:scale-[0.97] transition-all border border-white/10 uppercase text-[10px] tracking-widest"
+                >
+                  <span className="material-icons-round text-lg">chat</span>
+                  WhatsApp
+                </button>
+                <button 
+                  onClick={() => alert("Información de transferencia: Banco Unión - Cta: 123456789 - HOPE FC")}
+                  className="bg-white/10 hover:bg-white/20 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 active:scale-[0.97] transition-all border border-white/10 uppercase text-[10px] tracking-widest"
+                >
+                  <span className="material-icons-round text-lg">account_balance</span>
+                  Transferencia
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -147,17 +212,17 @@ Gracias por ser parte de nuestra familia.
             <span className="material-icons-round text-xl">history</span>
             Historial
           </h3>
-          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2024</span>
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2026</span>
         </div>
 
         <div className="space-y-4">
-          {MOCK_PAYMENTS.map((payment) => (
+          {userPayments.map((payment) => (
             <div 
               key={payment.id} 
               onClick={() => setSelectedPayment(payment)}
-              className={`bg-white p-5 rounded-2xl border-l-[6px] shadow-sm flex items-center justify-between group relative overflow-hidden cursor-pointer active:scale-[0.98] transition-all ${
-              payment.status === 'ATRASADO' ? 'border-accent' : 
-              payment.status === 'PENDIENTE' ? 'border-secondary' : 'border-success'
+              className={`bg-white p-5 rounded-[2rem] border-l-[8px] shadow-sm flex items-center justify-between group relative overflow-hidden cursor-pointer active:scale-[0.98] transition-all border border-slate-100 ${
+              payment.status === 'ATRASADO' ? 'border-l-accent' : 
+              payment.status === 'PENDIENTE' ? 'border-l-secondary' : 'border-l-success'
             }`}>
               <div className="flex items-center gap-4">
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
@@ -165,31 +230,27 @@ Gracias por ser parte de nuestra familia.
                   payment.status === 'PENDIENTE' ? 'bg-secondary/10 text-secondary' : 'bg-success/10 text-success'
                 }`}>
                   <span className="material-icons-round text-3xl">
-                    {payment.status === 'ATRASADO' ? 'warning' : payment.status === 'PENDIENTE' ? 'schedule' : 'check_circle'}
+                    {payment.status === 'ATRASADO' ? 'priority_high' : payment.status === 'PENDIENTE' ? 'hourglass_empty' : 'verified'}
                   </span>
                 </div>
                 <div>
-                  <h4 className="font-black text-slate-900 text-lg leading-tight">{payment.month}</h4>
-                  <p className="text-xs font-bold text-slate-500 uppercase">
-                    {payment.status === 'PAGADO' ? `Pagado: ${payment.paymentDate?.split(' ')[0]}` : `Vence: ${payment.dueDate}`}
+                  <h4 className="font-black text-primary text-xl leading-none mb-1">{payment.month}</h4>
+                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    {payment.status === 'PAGADO' ? `Confirmado: ${payment.paymentDate?.split(' ')[0]}` : `Vencimiento: ${payment.dueDate}`}
                   </p>
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-2">
-                <div className="text-right">
-                  <p className={`font-black text-xl leading-none mb-1 ${
-                    payment.status === 'ATRASADO' ? 'text-accent' : 
-                    payment.status === 'PENDIENTE' ? 'text-amber-600' : 'text-success'
-                  }`}>{payment.amount}</p>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${
-                      payment.status === 'ATRASADO' ? 'bg-accent/10 text-accent' : 
-                      payment.status === 'PENDIENTE' ? 'bg-secondary/10 text-amber-600' : 'bg-success/10 text-success'
-                    }`}>
-                      {payment.status}
-                    </span>
-                  </div>
-                </div>
+              <div className="flex flex-col items-end">
+                <p className={`font-black text-2xl tracking-tighter leading-none mb-1 ${
+                  payment.status === 'ATRASADO' ? 'text-accent' : 
+                  payment.status === 'PENDIENTE' ? 'text-amber-600' : 'text-success'
+                }`}>{payment.amount}</p>
+                <span className={`text-[8px] font-black uppercase tracking-[0.2em] px-2 py-1 rounded-lg ${
+                  payment.status === 'ATRASADO' ? 'bg-accent/10 text-accent' : 
+                  payment.status === 'PENDIENTE' ? 'bg-secondary/10 text-amber-600' : 'bg-success/10 text-success'
+                }`}>
+                  {payment.status}
+                </span>
               </div>
             </div>
           ))}
@@ -220,7 +281,7 @@ Gracias por ser parte de nuestra familia.
               <div className="space-y-6">
                 <div className="text-center bg-slate-50 p-6 rounded-3xl border border-slate-100">
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Monto Pagado</p>
-                  <h4 className="text-4xl font-black text-primary">{selectedPayment.amount}</h4>
+                  <h4 className="text-4xl font-black text-primary">{selectedPayment.status === 'PAGADO' ? selectedPayment.amount : monthlyFee + ' Bs.'}</h4>
                   <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase mt-3 ${
                     selectedPayment.status === 'ATRASADO' ? 'bg-accent/10 text-accent' : 
                     selectedPayment.status === 'PENDIENTE' ? 'bg-secondary/10 text-amber-600' : 'bg-success/10 text-success'
@@ -233,7 +294,7 @@ Gracias por ser parte de nuestra familia.
                 <div className="space-y-4">
                   <div className="flex justify-between items-center px-2">
                     <span className="text-[10px] font-black text-slate-400 uppercase">Concepto</span>
-                    <span className="text-sm font-bold text-primary">Mensualidad {selectedPayment.month} 2024</span>
+                    <span className="text-sm font-bold text-primary">Mensualidad {selectedPayment.month} 2026</span>
                   </div>
                   <div className="flex justify-between items-center px-2">
                     <span className="text-[10px] font-black text-slate-400 uppercase">Fecha Límite</span>
@@ -268,7 +329,7 @@ Gracias por ser parte de nuestra familia.
                   </button>
                 ) : (
                   <button 
-                    onClick={() => { setSelectedPayment(null); onNavigate('qr-payment'); }}
+                    onClick={() => { setSelectedPayment(null); handlePayNow(selectedPayment.id); }}
                     className="w-full bg-secondary text-primary font-black py-4 rounded-2xl shadow-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-all uppercase text-sm"
                   >
                     <span className="material-icons-round">payments</span>

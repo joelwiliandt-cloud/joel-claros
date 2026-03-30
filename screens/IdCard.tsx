@@ -1,6 +1,6 @@
 
-import React from 'react';
-import { Screen } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Screen, User } from '../types';
 import { getLogo } from '../constants';
 
 interface IdCardProps {
@@ -10,6 +10,14 @@ interface IdCardProps {
 
 const IdCard: React.FC<IdCardProps> = ({ onNavigate, isOverdue }) => {
   const currentLogo = getLogo();
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const userData = JSON.parse(localStorage.getItem('hope_fc_user_data') || 'null');
+    setUser(userData);
+  }, []);
+
+  if (!user) return null;
 
   return (
     <div className="flex-1 bg-background-light min-h-screen flex flex-col overflow-y-auto">
@@ -43,31 +51,31 @@ const IdCard: React.FC<IdCardProps> = ({ onNavigate, isOverdue }) => {
           <div className="relative z-10 mb-6">
             <div 
               className="h-44 w-44 rounded-3xl border-4 border-secondary bg-cover bg-center overflow-hidden shadow-2xl" 
-              style={{ backgroundImage: 'url("https://lh3.googleusercontent.com/aida-public/AB6AXuBmoPaGXj713JMBBDtOaUpP78hGUZGJU2-z7wHMBhay1ageR4ojDpqL7PhJR-CG5EDPsO7kQwe14o7uH00jf5sp7yXurWfqmDs4DJKqAi8T_8mU5jH0YJ35aFaidnntk_AciS5gY2hhoc-qQbbC5GkzkEscp2vnEGs2GyLclBVezyL1fwUAWMuj4C2cX84zQJvAxHaz6tjhitXPFKMPmsCKDLHNefYFGAMwZ67XumLi-bWcfKPqby_gpzxjfRTIU1oKgvQI74IhdlzV")' }}
+              style={{ backgroundImage: `url("${user.profileImage}")` }}
             />
             <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-accent px-6 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest shadow-lg border border-white/20">
-              JUGADOR
+              {user.role === 'PLAYER' ? 'JUGADOR' : user.role === 'COACH' ? 'PROFESOR' : 'ADMIN'}
             </div>
           </div>
 
           <div className="z-10 text-center w-full mt-4">
-            <h2 className="text-3xl font-black leading-tight mb-2 tracking-tighter uppercase">Juan Pérez</h2>
+            <h2 className="text-3xl font-black leading-tight mb-2 tracking-tighter uppercase">{user.name}</h2>
             <div className="h-1.5 w-20 bg-secondary mx-auto mb-6 rounded-full"></div>
           </div>
 
           <div className="z-10 grid grid-cols-2 gap-4 w-full mb-8">
             <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl text-center border border-white/10">
               <p className="text-[10px] uppercase text-white/60 font-bold tracking-widest">Categoría</p>
-              <p className="font-black text-secondary text-lg">SUB-12</p>
+              <p className="font-black text-secondary text-lg uppercase">{user.category}</p>
             </div>
             <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl text-center border border-white/10">
               <p className="text-[10px] uppercase text-white/60 font-bold tracking-widest">Posición</p>
-              <p className="font-black text-secondary text-lg">DELANTERO</p>
+              <p className="font-black text-secondary text-lg uppercase">{user.position}</p>
             </div>
           </div>
 
           <div className="z-10 flex flex-col items-center gap-3 mb-8">
-            <p className="text-sm font-mono tracking-[0.2em] opacity-80">ID: #2024-001</p>
+            <p className="text-sm font-mono tracking-[0.2em] opacity-80">ID: #2026-001</p>
             <div className={`flex items-center gap-2 px-4 py-1.5 rounded-full border shadow-sm ${isOverdue ? 'bg-accent/20 text-accent border-accent/30' : 'bg-success/20 text-success border-success/30'}`}>
               <span className={`size-2.5 rounded-full ${isOverdue ? 'bg-accent' : 'bg-success animate-pulse'}`}></span>
               <span className="text-[10px] font-black uppercase tracking-tighter">Estado: {isOverdue ? 'Atrasado' : 'Vigente'}</span>

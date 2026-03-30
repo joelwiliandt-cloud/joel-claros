@@ -1,18 +1,42 @@
 
-import React, { useState } from 'react';
-import { Screen } from '../types';
+import React, { useState, useEffect } from 'react';
+import { Screen, TrainingSchedule } from '../types';
 import { GoogleGenAI } from "@google/genai";
+import { getSchedules, getCategories } from '../constants';
+import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import L from 'leaflet';
+
+// Fix Leaflet marker icon issue
+const DefaultIcon = L.icon({
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+});
+L.Marker.prototype.options.icon = DefaultIcon;
 
 interface ScheduleProps {
   onNavigate: (screen: Screen) => void;
 }
 
 const Schedule: React.FC<ScheduleProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState('Sub-12');
+  const [categories, setCategories] = useState<string[]>(getCategories());
+  const [activeTab, setActiveTab] = useState(categories[0] || 'Sub-12');
   const [loadingAI, setLoadingAI] = useState(false);
   const [nearbyVenues, setNearbyVenues] = useState<{name: string, location: string, url: string}[]>([]);
+  const [schedules, setSchedules] = useState<TrainingSchedule[]>(getSchedules());
+  const [showMapFor, setShowMapFor] = useState<string | null>(null);
   
-  const tabs = ['Sub-8', 'Sub-10', 'Sub-12', 'Sub-15', 'Sub-17'];
+  const tabs = categories;
+
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setSchedules(getSchedules());
+      setCategories(getCategories());
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   const findVenuesWithAI = async () => {
     setLoadingAI(true);
@@ -97,28 +121,74 @@ const Schedule: React.FC<ScheduleProps> = ({ onNavigate }) => {
       </div>
 
       <main className="px-4 space-y-4">
-        {/* Canchas Fijas */}
-        <div className="flex items-stretch justify-between gap-4 rounded-3xl bg-white p-5 shadow-sm border border-slate-50 group hover:shadow-md transition-all">
-          <div className="flex flex-1 flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-1 text-secondary mb-2">
-                <span className="material-icons-round text-sm">location_on</span>
-                <p className="text-[10px] font-black uppercase tracking-widest">Cancha Principal</p>
+        {/* Dynamic Schedules */}
+        {schedules.filter(s => s.category === activeTab).map(session => (
+          <div key={session.id} className="flex flex-col gap-4 rounded-3xl bg-white p-5 shadow-sm border border-slate-50 group hover:shadow-md transition-all">
+            <div className="flex items-stretch justify-between gap-4">
+              <div className="flex flex-1 flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-1 text-secondary mb-2">
+                    <span className="material-icons-round text-sm">location_on</span>
+                    <p className="text-[10px] font-black uppercase tracking-widest">{session.location}</p>
+                  </div>
+                  <p className="text-primary text-lg font-black leading-tight mb-2">{session.days}</p>
+                  <div className="flex items-center gap-2">
+                    <span className="material-icons-round text-slate-400 text-lg">schedule</span>
+                    <p className="text-slate-500 text-sm font-bold">{session.time}</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setShowMapFor(showMapFor === session.id ? null : session.id)}
+                  className="mt-6 px-5 py-2.5 bg-primary/5 text-primary font-black rounded-xl text-xs uppercase tracking-tighter w-fit hover:bg-primary/10 transition-colors flex items-center gap-2"
+                >
+                  <span className="material-icons-round text-sm">{showMapFor === session.id ? 'close' : 'map'}</span>
+                  {showMapFor === session.id ? 'Cerrar Mapa' : 'Ver Ubicación'}
+                </button>
               </div>
-              <p className="text-primary text-lg font-black leading-tight mb-2">Lunes, Miércoles y Viernes</p>
-              <div className="flex items-center gap-2">
-                <span className="material-icons-round text-slate-400 text-lg">schedule</span>
-                <p className="text-slate-500 text-sm font-bold">16:00 - 18:00</p>
+              <div className="w-24 h-24 bg-slate-200 rounded-[2rem] shrink-0 overflow-hidden">
+                <img alt="Field" className="w-full h-full object-cover" src={session.image} />
               </div>
             </div>
-            <button className="mt-6 px-5 py-2.5 bg-primary/5 text-primary font-black rounded-xl text-xs uppercase tracking-tighter w-fit hover:bg-primary/10 transition-colors">
-              Ver Detalles
-            </button>
+
+            {showMapFor === session.id && session.lat && session.lng && (
+              <div className="w-full h-48 rounded-2xl overflow-hidden border border-slate-100 animate-in fade-in slide-in-from-top-2">
+                <MapContainer 
+                  center={[session.lat, session.lng]} 
+                  zoom={15} 
+                  scrollWheelZoom={false}
+                  style={{ height: '100%', width: '100%' }}
+                >
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  <Marker position={[session.lat, session.lng]}>
+                    <Popup>
+                      <div className="text-center">
+                        <p className="font-bold text-primary">{session.location}</p>
+                        <a 
+                          href={`https://www.google.com/maps/search/?api=1&query=${session.lat},${session.lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-blue-500 font-bold underline mt-1 block"
+                        >
+                          Ver en Google Maps
+                        </a>
+                      </div>
+                    </Popup>
+                  </Marker>
+                </MapContainer>
+              </div>
+            )}
           </div>
-          <div className="w-24 h-24 bg-slate-200 rounded-[2rem] shrink-0 overflow-hidden">
-             <img alt="Field" className="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuD2MrXWciElqk5cN1oHYkSeGSLl5sl6zZYWY-pSY4P4-Oh2By8ijrHcScX3ILH7dW3AasIlgMRbWNa_l19lkA2WQQMWB29aFm6INP2VsYXP6RJ3Lt2KrBVZtaqi_kIYBIn9KdkpTw0odtypJYCL7NzilS2yDv_B6ryu7Ny9kBzJvxUBQjnGcQ0PkeB5pyrflOQqqqOoWSF-JkkKDfzYGiQJS2sMjiA-m5HsuDTyZbqzaR5EyqcSnubu_iTt3RsU6gOgeuKcOtEsaCNp" />
+        ))}
+
+        {schedules.filter(s => s.category === activeTab).length === 0 && (
+          <div className="bg-white p-8 rounded-3xl border border-dashed border-slate-200 text-center">
+            <span className="material-icons-round text-slate-300 text-4xl mb-2">event_busy</span>
+            <p className="text-slate-400 text-xs font-bold uppercase">No hay horarios registrados para esta categoría</p>
           </div>
-        </div>
+        )}
 
         {/* AI Maps Section */}
         <div className="mt-8 pt-4 border-t border-slate-200">
